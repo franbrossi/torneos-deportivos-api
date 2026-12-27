@@ -1,15 +1,48 @@
+import { registerUser } from '../services/sessions.service.js'
+
 export const getSessionStatus = (req, res) => {
   return res.status(200).json({
     status: 'success',
-    message: 'Módulo de sesiones inicializado (autenticación pendiente)'
+    message: 'Módulo de sesiones inicializado (login pendiente)'
   })
 }
 
-export const register = (req, res) => {
-  return res.status(501).json({
-    status: 'error',
-    message: 'Registro pendiente de implementación'
-  })
+export const register = async (req, res) => {
+  try {
+    const user = await registerUser(req.body)
+
+    return res.status(201).json({
+      status: 'success',
+      payload: user
+    })
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({
+        status: 'error',
+        message: error.message
+      })
+    }
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'El email ya está registrado'
+      })
+    }
+
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({
+        status: 'error',
+        message: error.message
+      })
+    }
+
+    console.error('Error en registro:', error)
+    return res.status(500).json({
+      status: 'error',
+      message: 'Error interno del servidor'
+    })
+  }
 }
 
 export const login = (req, res) => {
@@ -18,3 +51,4 @@ export const login = (req, res) => {
     message: 'Login pendiente de implementación'
   })
 }
+
