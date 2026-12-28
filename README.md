@@ -268,3 +268,8 @@ Response `200 OK`:
 6. Probar login con email inexistente y con contraseña incorrecta → ambos deben devolver `401` `"Credenciales inválidas"`.
 7. Probar `/current` con token manipulado (alterando un carácter de la cookie `currentUser`) → `401` `"Token inválido o expirado"`.
 8. Probar `/current` con token expirado (ej. `JWT_EXPIRES_IN=5s` temporal en `.env`, reiniciar, loguearse y esperar 6 segundos) → `401` `"Token inválido o expirado"`.
+   
+## Evidencias de pruebas
+<img width="765" height="776" alt="image" src="https://github.com/user-attachments/assets/0e3cfac4-72b4-471e-9ada-517c0d55458d" />
+<img width="751" height="719" alt="image" src="https://github.com/user-attachments/assets/5f810086-9c7b-4a3a-9589-0d46028eb157" />
+<img width="755" height="781" alt="image" src="https://github.com/user-attachments/assets/1587ffbb-4034-44d2-b66d-74881e97aa77" />
