@@ -1,9 +1,19 @@
-import { registerUser } from '../services/sessions.service.js'
+import { env } from '../config/config.js'
+import { loginUser, registerUser } from '../services/sessions.service.js'
+
+const COOKIE_NAME = 'currentUser'
+const COOKIE_MAX_AGE = 3600000
+
+const getCookieOptions = () => ({
+  httpOnly: true,
+  sameSite: 'lax',
+  secure: env.nodeEnv === 'production'
+})
 
 export const getSessionStatus = (req, res) => {
   return res.status(200).json({
     status: 'success',
-    message: 'Módulo de sesiones inicializado (login pendiente)'
+    message: 'Módulo de sesiones activo'
   })
 }
 
@@ -45,10 +55,52 @@ export const register = async (req, res) => {
   }
 }
 
-export const login = (req, res) => {
-  return res.status(501).json({
-    status: 'error',
-    message: 'Login pendiente de implementación'
+export const login = async (req, res) => {
+  try {
+    const token = await loginUser(req.body)
+
+    res.cookie(COOKIE_NAME, token, {
+      ...getCookieOptions(),
+      maxAge: COOKIE_MAX_AGE
+    })
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Login correcto'
+    })
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({
+        status: 'error',
+        message: error.message
+      })
+    }
+
+    console.error('Error en login:', error)
+    return res.status(500).json({
+      status: 'error',
+      message: 'Error interno del servidor'
+    })
+  }
+}
+
+export const getCurrentUser = (req, res) => {
+  return res.status(200).json({
+    status: 'success',
+    payload: {
+      id: req.user.id,
+      email: req.user.email,
+      role: req.user.role
+    }
+  })
+}
+
+export const logout = (req, res) => {
+  res.clearCookie(COOKIE_NAME, getCookieOptions())
+
+  return res.status(200).json({
+    status: 'success',
+    message: 'Sesión cerrada'
   })
 }
 

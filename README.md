@@ -9,7 +9,7 @@ Plataforma de **torneos deportivos** (fútbol, pádel, tenis, básquet, etc.) co
 - **Roles proyectados:** `admin` (gestión general), `organizer` (club u organizador que administra torneos), `user` (jugador o participante que consulta e inscribe).
 - **Entidades proyectadas:** `User`, `Event` (torneo), `Category` (disciplina/categoría) y `Registration` (inscripción al torneo).
 
-En esta Pre-entrega 2 se implementa el registro seguro de usuarios (`POST /api/sessions/register`) con validación de datos, normalización de email, control de duplicados, hash de contraseñas con `bcrypt` y persistencia en MongoDB respetando la arquitectura en capas.
+En esta Pre-entrega 3 se suma la autenticación completa con **JWT** almacenado en una cookie **HTTP Only** (`currentUser`), el middleware de autenticación, la ruta protegida `GET /api/sessions/current` y el cierre de sesión (`POST /api/sessions/logout`), manteniendo el registro seguro de la entrega anterior.
 
 ## Tecnologías
 
@@ -17,15 +17,17 @@ En esta Pre-entrega 2 se implementa el registro seguro de usuarios (`POST /api/s
 - Express
 - MongoDB Atlas / Mongoose
 - bcrypt
+- jsonwebtoken
+- cookie-parser
 - dotenv
 - Git y GitHub
-- Postman / Insomnia
+- Postman / Thunder Client
 
 ## Instalación
 
 1. Clonar el repositorio público y entrar en la carpeta del proyecto:
    ```bash
-   git clone https://github.com/franbrossi/torneos-deportivos-api.git
+   git clone [https://github.com/franbrossi/torneos-deportivos-api.git](https://github.com/franbrossi/torneos-deportivos-api.git)
    cd torneos-deportivos-api
    ```
 2. Instalar dependencias:
@@ -42,18 +44,20 @@ PORT=8080
 NODE_ENV=development
 MONGO_URL=
 JWT_SECRET=
+JWT_EXPIRES_IN=1h
 ```
 
 | Variable | Descripción |
 | --- | --- |
 | `PORT` | Puerto donde escucha el servidor HTTP (por defecto `8080`). |
-| `NODE_ENV` | Entorno de ejecución (`development` / `production`). |
-| `MONGO_URL` | URI de conexión a MongoDB Atlas (obligatoria para persistir usuarios). |
-| `JWT_SECRET` | Clave reservada para firma de tokens JWT en próximas entregas. |
+| `NODE_ENV` | Entorno de ejecución (`development` / `production`). En `production` activa `secure: true` en la cookie. |
+| `MONGO_URL` | URI de conexión a MongoDB Atlas. |
+| `JWT_SECRET` | Clave secreta para firmar y verificar tokens JWT. |
+| `JWT_EXPIRES_IN` | Tiempo de expiración del token JWT (ej. `1h`, `30m`). |
 
 ## Cómo ejecutar
 
-- Modo desarrollo (recarga automática en Node.js):
+- Modo desarrollo:
   ```bash
   npm run dev
   ```
@@ -67,52 +71,87 @@ JWT_SECRET=
 ```text
 torneos-deportivos-api/
 ├── src/
-│   ├── config/          # Configuración de entorno y conexión a MongoDB
-│   ├── controllers/     # Manejo de request/response (events, sessions)
-│   ├── dao/             # Acceso directo a Mongoose (users.dao.js)
-│   ├── middlewares/     # Validaciones, auth y errores (etapas siguientes)
-│   ├── models/          # Schemas de Mongoose (User.js, Event.js)
-│   ├── repositories/    # Abstracción de persistencia (users.repository.js)
-│   ├── routes/          # Definición de endpoints REST
-│   ├── services/        # Lógica de negocio (sessions.service.js)
-│   ├── utils/           # Utilidades compartidas (hash.js con bcrypt)
-│   ├── app.js           # Configuración de Express y montaje de rutas
-│   └── server.js        # Inicialización del servidor y conexión DB
+│   ├── config/
+│   │   ├── config.js            # Variables de entorno
+│   │   └── database.js          # Conexión a MongoDB Atlas
+│   ├── controllers/
+│   │   ├── events.controller.js
+│   │   └── sessions.controller.js
+│   ├── dao/
+│   │   └── users.dao.js         # Acceso a Mongoose
+│   ├── middlewares/
+│   │   └── auth.middleware.js   # Verificación de JWT en cookie currentUser
+│   ├── models/
+│   │   ├── Event.js
+│   │   └── User.js
+│   ├── repositories/
+│   │   └── users.repository.js
+│   ├── routes/
+│   │   ├── events.router.js
+│   │   ├── health.router.js
+│   │   └── sessions.router.js
+│   ├── services/
+│   │   └── sessions.service.js  # Lógica de registro, login y generación de JWT
+│   ├── utils/
+│   │   ├── hash.js              # Helpers de bcrypt
+│   │   └── jwt.js               # Firmar y verificar JWT (HS256)
+│   ├── app.js                   # Express, cookie-parser y montaje de rutas
+│   └── server.js                # Inicialización y conexión DB
 ├── .env.example
 ├── .gitignore
 ├── package.json
 └── README.md
 ```
 
-Flujo de capas para registro: `routes` → `controllers` → `services` → `repositories` → `dao` → `models`.
+Flujo de capas: `routes` → `controllers` → `services` → `repositories` → `dao` → `models` (con `middlewares/auth.middleware.js` protegiendo las rutas privadas).
 
 ## Rutas disponibles
 
-| Método | Ruta | Descripción | Estado actual |
+| Método | Path | Acceso | Descripción |
 | --- | --- | --- | --- |
-| `GET` | `/api/health` | Verifica estado del servidor (`200`) | Activo |
-| `GET` | `/api/events` | Lista de eventos/torneos (`200`, `payload: []`) | Estructura inicial |
-| `GET` | `/api/sessions` | Estado del módulo de sesiones (`200`) | Activo |
-| `POST` | `/api/sessions/register` | Registro seguro de usuarios (`201`, `400`, `409`) | Activo |
-| `POST` | `/api/sessions/login` | Login (`501`) | Pendiente |
+| `GET` | `/api/health` | Pública | Verifica el estado del servidor. |
+| `GET` | `/api/events` | Pública | Lista de eventos/torneos (estructura inicial). |
+| `GET` | `/api/sessions` | Pública | Verifica el estado del módulo de sesiones. |
+| `POST` | `/api/sessions/register` | Pública | Registra un usuario con email normalizado, rol `user` y contraseña hasheada con `bcrypt`. |
+| `POST` | `/api/sessions/login` | Pública | Valida credenciales, genera un JWT (`{ id, email, role }`) y lo guarda en la cookie HTTP Only `currentUser`. |
+| `GET` | `/api/sessions/current` | Privada | Devuelve `{ id, email, role }` del usuario autenticado leyendo la cookie `currentUser`. |
+| `POST` | `/api/sessions/logout` | Pública | Elimina la cookie `currentUser`. |
 
-## Cómo probar `POST /api/sessions/register`
+## Ejemplos de request y response
 
-Enviar una petición `POST` a `http://localhost:8080/api/sessions/register` con header `Content-Type: application/json` desde Postman o Insomnia.
+Base URL local: `http://localhost:8080`
 
-### Campos esperados en el body
+### `GET /api/health`
+Sin body. Response `200 OK`:
+```json
+{
+  "status": "success",
+  "message": "Servidor activo"
+}
+```
 
-| Campo | Tipo | Reglas |
-| --- | --- | --- |
-| `first_name` | `string` | Obligatorio, no vacío |
-| `last_name` | `string` | Obligatorio, no vacío |
-| `email` | `string` | Obligatorio, formato válido, único; se normaliza (`trim` + `lowercase`) |
-| `password` | `string` | Obligatorio, mínimo 6 caracteres; se guarda hasheada con `bcrypt` (10 salt rounds) |
+### `GET /api/events`
+Sin body. Response `200 OK`:
+```json
+{
+  "status": "success",
+  "payload": []
+}
+```
 
-El campo `role` **no** puede enviarse ni manipularse desde el registro público: el backend asigna siempre `'user'`.
+### `GET /api/sessions`
+Sin body. Response `200 OK`:
+```json
+{
+  "status": "success",
+  "message": "Módulo de sesiones activo"
+}
+```
 
-### Request de ejemplo
+### `POST /api/sessions/register`
+Campos esperados: `first_name`, `last_name`, `email` (se normaliza con `trim` y `lowercase`), `password` (mínimo 6 caracteres). El campo `role` no puede manipularse desde el cliente: siempre se asigna `'user'`.
 
+Request:
 ```json
 {
   "first_name": "Ana",
@@ -121,47 +160,111 @@ El campo `role` **no** puede enviarse ni manipularse desde el registro público:
   "password": "Secreta123"
 }
 ```
-
-### Respuestas esperadas
-
-- **201 Created** (email normalizado y sin `password`):
-  ```json
-  {
-    "status": "success",
-    "payload": {
-      "id": "665f2a...",
-      "first_name": "Ana",
-      "last_name": "Pérez",
-      "email": "ana@mail.com",
-      "role": "user"
-    }
+Response `201 Created` (sin `password`):
+```json
+{
+  "status": "success",
+  "payload": {
+    "id": "6b312a31bcab0bde8087092f",
+    "first_name": "Ana",
+    "last_name": "Pérez",
+    "email": "ana@mail.com",
+    "role": "user"
   }
-  ```
-- **400 Bad Request** (campos faltantes, email inválido o contraseña menor a 6 caracteres):
-  ```json
-  {
-    "status": "error",
-    "message": "Faltan campos obligatorios"
+}
+```
+Response `400 Bad Request` (campos faltantes, email inválido o contraseña corta):
+```json
+{
+  "status": "error",
+  "message": "Faltan campos obligatorios"
+}
+```
+Response `409 Conflict` (email duplicado):
+```json
+{
+  "status": "error",
+  "message": "El email ya está registrado"
+}
+```
+
+### `POST /api/sessions/login`
+Request:
+```json
+{
+  "email": "ana@mail.com",
+  "password": "Secreta123"
+}
+```
+Response `200 OK` (setea la cookie `currentUser` con `HttpOnly`, `SameSite=Lax`, `Max-Age=3600` y `Secure` solo en `production`):
+```json
+{
+  "status": "success",
+  "message": "Login correcto"
+}
+```
+Response `400 Bad Request` (email o contraseña faltantes):
+```json
+{
+  "status": "error",
+  "message": "Email y contraseña son obligatorios"
+}
+```
+Response `401 Unauthorized` (email inexistente o contraseña incorrecta — mensaje genérico):
+```json
+{
+  "status": "error",
+  "message": "Credenciales inválidas"
+}
+```
+
+### `GET /api/sessions/current`
+Requiere cookie `currentUser` válida (sin body).
+
+Response `200 OK`:
+```json
+{
+  "status": "success",
+  "payload": {
+    "id": "6b312a31bcab0bde8087092f",
+    "email": "ana@mail.com",
+    "role": "user"
   }
-  ```
-- **409 Conflict** (email ya registrado):
-  ```json
-  {
-    "status": "error",
-    "message": "El email ya está registrado"
-  }
-  ```
+}
+```
+Response `401 Unauthorized` (sin cookie):
+```json
+{
+  "status": "error",
+  "message": "No autenticado"
+}
+```
+Response `401 Unauthorized` (token inválido, alterado o expirado):
+```json
+{
+  "status": "error",
+  "message": "Token inválido o expirado"
+}
+```
 
-### Casos de prueba recomendados
+### `POST /api/sessions/logout`
+Sin body. Elimina la cookie `currentUser`.
 
-1. Registro exitoso con email con mayúsculas/espacios (`"Ana@Mail.com "`) y verificar que devuelva `201` con `"ana@mail.com"` y sin `password`.
-2. Registro omitiendo un campo (ej. sin `password`) → `400`.
-3. Registro con email inválido (ej. `"ana-mail.com"`) → `400`.
-4. Registro con contraseña corta (ej. `"123"`) → `400`.
-5. Registro duplicado usando el mismo email → `409`.
-6. Intento de escalada enviando `"role": "admin"` en el body → debe guardarse igualmente con `"role": "user"`.
-7. Verificar en MongoDB Atlas (*Browse Collections → torneos_deportivos → users*) que el campo `password` comience con `$2b$10$...`.
+Response `200 OK`:
+```json
+{
+  "status": "success",
+  "message": "Sesión cerrada"
+}
+```
 
-## Próximas etapas
+## Flujo de pruebas recomendado
 
-Login con verificación de hash (`bcrypt`), generación de JWT en cookies, ruta `current`, Passport, autorización por roles (`admin`, `organizer`, `user`), CRUD completo de `Event`, `Category` y `Registration`, y DTOs.
+1. Registrar un usuario nuevo en `POST /api/sessions/register` (o usar uno ya existente en MongoDB Atlas).
+2. Hacer `POST /api/sessions/login` y verificar la cookie `currentUser` (`HttpOnly`, `SameSite=Lax`) en la pestaña *Cookies* de Postman/Thunder Client.
+3. Llamar a `GET /api/sessions/current` → `200 OK` con `{ id, email, role }`, sin `password`.
+4. Llamar a `POST /api/sessions/logout` → `200 OK` `"Sesión cerrada"`.
+5. Volver a llamar a `GET /api/sessions/current` → `401 Unauthorized` `"No autenticado"`.
+6. Probar login con email inexistente y con contraseña incorrecta → ambos deben devolver `401` `"Credenciales inválidas"`.
+7. Probar `/current` con token manipulado (alterando un carácter de la cookie `currentUser`) → `401` `"Token inválido o expirado"`.
+8. Probar `/current` con token expirado (ej. `JWT_EXPIRES_IN=5s` temporal en `.env`, reiniciar, loguearse y esperar 6 segundos) → `401` `"Token inválido o expirado"`.

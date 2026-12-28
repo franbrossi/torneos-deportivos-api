@@ -1,5 +1,6 @@
 import { usersRepository } from '../repositories/users.repository.js'
-import { createHash } from '../utils/hash.js'
+import { createHash, isValidPassword } from '../utils/hash.js'
+import { generateToken } from '../utils/jwt.js'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MIN_PASSWORD_LENGTH = 6
@@ -57,3 +58,33 @@ export const registerUser = async (payload) => {
     role: newUser.role
   }
 }
+
+export const loginUser = async (payload) => {
+  const { email, password } = payload || {}
+
+  if (
+    typeof email !== 'string' || !email.trim() ||
+    typeof password !== 'string' || !password.trim()
+  ) {
+    throw createHttpError('Email y contraseña son obligatorios', 400)
+  }
+
+  const normalizedEmail = email.trim().toLowerCase()
+  const user = await usersRepository.getUserByEmail(normalizedEmail)
+
+  if (!user) {
+    throw createHttpError('Credenciales inválidas', 401)
+  }
+
+  const validPassword = await isValidPassword(password, user.password)
+  if (!validPassword) {
+    throw createHttpError('Credenciales inválidas', 401)
+  }
+
+  return generateToken({
+    id: user._id.toString(),
+    email: user.email,
+    role: user.role
+  })
+}
+
