@@ -5,9 +5,14 @@ class UsersDao {
     return UserModel.findOne({ email })
   }
 
+  async findById(id) {
+    return UserModel.findById(id)
+  }
+
   async create(userData) {
     return UserModel.create(userData)
   }
 }
 
 export const usersDao = new UsersDao()
+

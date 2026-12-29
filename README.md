@@ -66,44 +66,61 @@ JWT_EXPIRES_IN=1h
   npm start
   ```
 
-## Estructura de carpetas
+## Estructura del proyecto
 
 ```text
 torneos-deportivos-api/
 ├── src/
 │   ├── config/
-│   │   ├── config.js            # Variables de entorno
-│   │   └── database.js          # Conexión a MongoDB Atlas
+│   │   ├── config.js               # Variables de entorno centralizadas
+│   │   ├── database.js             # Conexión a MongoDB con Mongoose
+│   │   └── passport.config.js      # Estrategias 'register', 'login' y 'current'
 │   ├── controllers/
 │   │   ├── events.controller.js
-│   │   └── sessions.controller.js
+│   │   └── sessions.controller.js  # Respuestas HTTP, firma de JWT y manejo de cookies
 │   ├── dao/
-│   │   └── users.dao.js         # Acceso a Mongoose
+│   │   └── users.dao.js            # Acceso a datos (findByEmail, findById, create)
+│   ├── dto/
+│   │   └── current-user.dto.js     # Proyección segura { id, email, role }
 │   ├── middlewares/
-│   │   └── auth.middleware.js   # Verificación de JWT en cookie currentUser
+│   │   └── passport.middleware.js  # Wrapper passportCall con respuestas JSON
 │   ├── models/
 │   │   ├── Event.js
 │   │   └── User.js
 │   ├── repositories/
-│   │   └── users.repository.js
+│   │   └── users.repository.js     # Capa repository sobre users.dao.js
 │   ├── routes/
 │   │   ├── events.router.js
 │   │   ├── health.router.js
-│   │   └── sessions.router.js
-│   ├── services/
-│   │   └── sessions.service.js  # Lógica de registro, login y generación de JWT
+│   │   └── sessions.router.js      # Delega auth en passportCall(...)
 │   ├── utils/
-│   │   ├── hash.js              # Helpers de bcrypt
-│   │   └── jwt.js               # Firmar y verificar JWT (HS256)
-│   ├── app.js                   # Express, cookie-parser y montaje de rutas
-│   └── server.js                # Inicialización y conexión DB
-├── .env.example
+│   │   ├── hash.js                 # Helpers de bcrypt (createHash, isValidPassword)
+│   │   └── jwt.js                  # Firma y verificación de JWT (HS256)
+│   ├── app.js                      # Configuración de Express y passport.initialize()
+│   └── server.js                   # Arranque del servidor y conexión a DB
+├── .env.example                    # Plantilla de variables de entorno
 ├── .gitignore
+├── package-lock.json
 ├── package.json
 └── README.md
 ```
 
 Flujo de capas: `routes` → `controllers` → `services` → `repositories` → `dao` → `models` (con `middlewares/auth.middleware.js` protegiendo las rutas privadas).
+
+## Estrategias de Passport.js
+
+La lógica de autenticación está centralizada en `src/config/passport.config.js`, inicializada desde `src/app.js` con `initializePassport()` y `app.use(passport.initialize())`. Todas las rutas protegidas trabajan en modo *stateless* (`session: false`) a través de `src/middlewares/passport.middleware.js` (`passportCall`).
+
+| Estrategia | Tipo | Responsabilidad |
+| --- | --- | --- |
+| `register` | `passport-local` | Valida campos, normaliza el email, verifica unicidad, hashea la contraseña con `bcrypt`, asigna `role: 'user'` y crea el usuario. |
+| `login` | `passport-local` | Normaliza el email, busca el usuario, valida la contraseña con `bcrypt` y devuelve `"Credenciales inválidas"` si falla. El controlador genera el JWT y setea la cookie `currentUser`. |
+| `current` | `passport-jwt` | Extrae el JWT desde la cookie HTTP Only `currentUser`, verifica la firma (`HS256`) y expiración, busca al usuario en MongoDB y lo deja en `req.user`. La respuesta se proyecta con `CurrentUserDTO` (`{ id, email, role }`). |
+
+### Preparación para proveedores externos
+
+Las estrategias se registran dentro de `registerStrategies()` en `src/config/passport.config.js`, por lo que sumar proveedores OAuth externos (como **GitHub** o **Google**) solo requiere agregar la estrategia allí y declarar sus variables de entorno (por ejemplo `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL`), sin tocar `src/app.js`.
+
 
 ## Rutas disponibles
 
