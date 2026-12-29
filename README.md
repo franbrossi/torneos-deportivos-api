@@ -105,7 +105,8 @@ torneos-deportivos-api/
 └── README.md
 ```
 
-Flujo de capas: `routes` → `controllers` → `services` → `repositories` → `dao` → `models` (con `middlewares/auth.middleware.js` protegiendo las rutas privadas).
+Flujo de capas: `routes` → `middlewares/passport.middleware.js` (`passportCall` + `config/passport.config.js`) → `controllers` → `repositories` → `dao` → `models` (con `dto/current-user.dto.js` para proyectar `/current`).
+
 
 ## Estrategias de Passport.js
 
