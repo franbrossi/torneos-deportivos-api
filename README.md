@@ -394,6 +394,49 @@ npm test
    
 ## Evidencias de pruebas
 
+### Pre-entrega 5 — Roles y autorización
+
+- **Registro público ignorando rol elevado (`201` con `role: "user"`):**
+
+- **`POST /api/events` sin sesión (`401 Unauthorized`):**
+
+  <img width="729" height="778" alt="image" src="https://github.com/user-attachments/assets/c9ab8275-a0a8-4ac7-9de4-419eb13aa804" />
+
+
+- **`POST /api/events` con rol `user` (`403 Forbidden`):**
+
+  <img width="761" height="775" alt="image" src="https://github.com/user-attachments/assets/cc4b5ff1-9eac-4697-8dea-d3b1db24bde0" />
+
+
+- **`POST /api/events` con rol `organizer` (`201 Created`):**
+
+  <img width="765" height="770" alt="image" src="https://github.com/user-attachments/assets/8973eb20-833b-4a8d-a440-879f78b148ad" />
+
+
+- **`GET /api/users` con rol `organizer` (`403 Forbidden`):**
+
+  <img width="757" height="745" alt="image" src="https://github.com/user-attachments/assets/dbe0e3e7-01e2-45f1-bf36-fde99cedba95" />
+
+
+- **`PUT /api/events/:eventId` con otro `organizer` sobre evento ajeno (`403 Forbidden`):**
+
+  <img width="764" height="778" alt="image" src="https://github.com/user-attachments/assets/e44bd3e4-8709-496d-ae23-f02b4740b21d" />
+
+
+- **`GET /api/users` con rol `admin` (`200 OK`, sin `password`):**
+
+  <img width="749" height="775" alt="image" src="https://github.com/user-attachments/assets/c5fdb7c5-52a0-433f-8877-2d0333a2584d" />
+
+
+  <img width="725" height="775" alt="image" src="https://github.com/user-attachments/assets/dbe3dcd5-e6e9-41f6-82da-9e92cee443a7" />
+
+
+
+
+
+### Pre-entrega 4 — Sesiones y Passport
+
+
 <img width="615" height="778" alt="image" src="https://github.com/user-attachments/assets/5317ff59-1834-4272-96b7-de74ef3032a4" />
 
 <img width="760" height="752" alt="image" src="https://github.com/user-attachments/assets/04dce5dc-a3ae-478a-b1de-4fa0250b0326" />
