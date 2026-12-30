@@ -9,7 +9,7 @@ Plataforma de **torneos deportivos** (fútbol, pádel, tenis, básquet, etc.) co
 - **Roles proyectados:** `admin` (gestión general), `organizer` (club u organizador que administra torneos), `user` (jugador o participante que consulta e inscribe).
 - **Entidades proyectadas:** `User`, `Event` (torneo), `Category` (disciplina/categoría) y `Registration` (inscripción al torneo).
 
-En esta Pre-entrega 3 se suma la autenticación completa con **JWT** almacenado en una cookie **HTTP Only** (`currentUser`), el middleware de autenticación, la ruta protegida `GET /api/sessions/current` y el cierre de sesión (`POST /api/sessions/logout`), manteniendo el registro seguro de la entrega anterior.
+En este proyecto se suma la autenticación completa con **JWT** almacenado en una cookie **HTTP Only** (`currentUser`), el middleware de autenticación, la ruta protegida `GET /api/sessions/current` y el cierre de sesión (`POST /api/sessions/logout`), manteniendo el registro seguro de la entrega anterior.
 
 ## Tecnologías
 
@@ -43,6 +43,7 @@ Crear un archivo `.env` en la raíz a partir de `.env.example`:
 PORT=8080
 NODE_ENV=development
 MONGO_URL=
+TEST_MONGO_URL= 
 JWT_SECRET=
 JWT_EXPIRES_IN=1h
 ```
@@ -72,38 +73,42 @@ JWT_EXPIRES_IN=1h
 torneos-deportivos-api/
 ├── src/
 │   ├── config/
-│   │   ├── config.js               # Variables de entorno centralizadas
-│   │   ├── database.js             # Conexión a MongoDB con Mongoose
-│   │   └── passport.config.js      # Estrategias 'register', 'login' y 'current'
+│   │   ├── config.js                    # Variables de entorno centralizadas
+│   │   ├── database.js                  # Conexión a MongoDB con Mongoose
+│   │   └── passport.config.js           # Estrategias 'register', 'login' y 'current'
 │   ├── controllers/
 │   │   ├── events.controller.js
-│   │   └── sessions.controller.js  # Respuestas HTTP, firma de JWT y manejo de cookies
+│   │   └── sessions.controller.js       # Respuestas HTTP, firma de JWT y manejo de cookies
 │   ├── dao/
-│   │   └── users.dao.js            # Acceso a datos (findByEmail, findById, create)
+│   │   └── users.dao.js                 # Acceso a datos (findByEmail, findById, create)
 │   ├── dto/
-│   │   └── current-user.dto.js     # Proyección segura { id, email, role }
+│   │   └── current-user.dto.js          # Proyección segura { id, email, role }
 │   ├── middlewares/
-│   │   └── passport.middleware.js  # Wrapper passportCall con respuestas JSON
+│   │   ├── authorization.middleware.js  # Autorización por roles (req.user.role)
+│   │   └── passport.middleware.js       # Wrapper passportCall con respuestas JSON
 │   ├── models/
 │   │   ├── Event.js
 │   │   └── User.js
 │   ├── repositories/
-│   │   └── users.repository.js     # Capa repository sobre users.dao.js
+│   │   └── users.repository.js          # Capa repository sobre users.dao.js
 │   ├── routes/
 │   │   ├── events.router.js
-│   │   ├── health.router.js
-│   │   └── sessions.router.js      # Delega auth en passportCall(...)
+│   │   ├── health.router.js             # Estado de la API ({ status: 'success' })
+│   │   └── sessions.router.js           # Delega auth en passportCall(...)
 │   ├── utils/
-│   │   ├── hash.js                 # Helpers de bcrypt (createHash, isValidPassword)
-│   │   └── jwt.js                  # Firma y verificación de JWT (HS256)
-│   ├── app.js                      # Configuración de Express y passport.initialize()
-│   └── server.js                   # Arranque del servidor y conexión a DB
-├── .env.example                    # Plantilla de variables de entorno
+│   │   ├── hash.js                      # Helpers de bcrypt (createHash, isValidPassword)
+│   │   └── jwt.js                       # Firma y verificación de JWT (HS256)
+│   ├── app.js                           # Configuración de Express y passport.initialize()
+│   └── server.js                        # Arranque del servidor y conexión a DB
+├── test/
+│   └── sessions.test.js                 # Pruebas de integración (supertest + node:test)
+├── .env.example                         # Plantilla de variables de entorno
 ├── .gitignore
 ├── package-lock.json
 ├── package.json
 └── README.md
 ```
+
 
 Flujo de capas: `routes` → `middlewares/passport.middleware.js` (`passportCall` + `config/passport.config.js`) → `controllers` → `repositories` → `dao` → `models` (con `dto/current-user.dto.js` para proyectar `/current`).
 
@@ -286,6 +291,33 @@ Response `200 OK`:
 6. Probar login con email inexistente y con contraseña incorrecta → ambos deben devolver `401` `"Credenciales inválidas"`.
 7. Probar `/current` con token manipulado (alterando un carácter de la cookie `currentUser`) → `401` `"Token inválido o expirado"`.
 8. Probar `/current` con token expirado (ej. `JWT_EXPIRES_IN=5s` temporal en `.env`, reiniciar, loguearse y esperar 6 segundos) → `401` `"Token inválido o expirado"`.
+
+
+## Pruebas automatizadas
+
+El proyecto incluye pruebas de integración en `test/sessions.test.js` usando `supertest` y el runner nativo `node:test`.
+
+### Requisitos previos
+- Tener configurada la variable `TEST_MONGO_URL` en `.env` apuntando a una base de datos exclusiva para testing (por ejemplo, `torneos_deportivos_test`). La suite se detiene si falta o si coincide con `MONGO_URL`, ya que limpia la colección de usuarios antes de cada prueba y al finalizar.
+- Ejecutar con `NODE_ENV=development` (si está en `production`, la cookie se emite con `Secure` y `supertest` sobre HTTP no la reenvía).
+
+### Ejecución
+
+```bash
+npm test
+```
+
+### Cobertura (9 pruebas)
+- `GET /api/health` responde `200` con `{ status: 'success' }`.
+- `POST /api/sessions/register` crea el usuario (`201`), normaliza el email, asigna `role: 'user'` y no devuelve `password`.
+- `POST /api/sessions/register` responde `409` ante email duplicado.
+- `POST /api/sessions/register` responde `400` si faltan campos obligatorios.
+- `POST /api/sessions/login` válido responde `200` y envía la cookie `currentUser` con flag `HttpOnly`.
+- `POST /api/sessions/login` responde `401` genérico ante email inexistente o contraseña incorrecta.
+- `GET /api/sessions/current` devuelve `{ id, email, role }` con cookie válida y `401` luego de `POST /api/sessions/logout`.
+- `GET /api/sessions/current` responde `401` sin cookie.
+- `GET /api/sessions/current` responde `401` con token manipulado.
+
    
 ## Evidencias de pruebas
 
