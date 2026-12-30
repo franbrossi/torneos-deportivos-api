@@ -77,31 +77,36 @@ torneos-deportivos-api/
 │   │   ├── database.js                  # Conexión a MongoDB con Mongoose
 │   │   └── passport.config.js           # Estrategias 'register', 'login' y 'current'
 │   ├── controllers/
-│   │   ├── events.controller.js
-│   │   └── sessions.controller.js       # Respuestas HTTP, firma de JWT y manejo de cookies
+│   │   ├── events.controller.js         # CRUD lógico de torneos/eventos deportivos
+│   │   ├── sessions.controller.js       # Respuestas HTTP, firma de JWT y manejo de cookies
+│   │   └── users.controller.js          # Listado administrativo de usuarios (sin password)
 │   ├── dao/
-│   │   └── users.dao.js                 # Acceso a datos (findByEmail, findById, create)
+│   │   ├── events.dao.js                # Acceso a datos de eventos
+│   │   └── users.dao.js                 # Acceso a datos de usuarios (findAll sin password)
 │   ├── dto/
 │   │   └── current-user.dto.js          # Proyección segura { id, email, role }
 │   ├── middlewares/
-│   │   ├── authorization.middleware.js  # Autorización por roles (req.user.role)
-│   │   └── passport.middleware.js       # Wrapper passportCall con respuestas JSON
+│   │   ├── authorization.middleware.js  # authorizeRoles y authorizeEventOwnerOrAdmin (403)
+│   │   └── passport.middleware.js       # Wrapper passportCall: valida JWT en cookie (401)
 │   ├── models/
-│   │   ├── Event.js
-│   │   └── User.js
+│   │   ├── Event.js                     # Torneo/evento con referencia obligatoria a organizer
+│   │   └── User.js                      # Usuario con role enum ['user', 'organizer', 'admin']
 │   ├── repositories/
+│   │   ├── events.repository.js         # Capa repository sobre events.dao.js
 │   │   └── users.repository.js          # Capa repository sobre users.dao.js
 │   ├── routes/
-│   │   ├── events.router.js
+│   │   ├── events.router.js             # Rutas de eventos protegidas por rol y propiedad
 │   │   ├── health.router.js             # Estado de la API ({ status: 'success' })
-│   │   └── sessions.router.js           # Delega auth en passportCall(...)
+│   │   ├── sessions.router.js           # Delega autenticación en passportCall(...)
+│   │   └── users.router.js              # Rutas administrativas (solo admin)
 │   ├── utils/
 │   │   ├── hash.js                      # Helpers de bcrypt (createHash, isValidPassword)
 │   │   └── jwt.js                       # Firma y verificación de JWT (HS256)
-│   ├── app.js                           # Configuración de Express y passport.initialize()
+│   ├── app.js                           # Configuración de Express, Passport y routers
 │   └── server.js                        # Arranque del servidor y conexión a DB
 ├── test/
-│   └── sessions.test.js                 # Pruebas de integración (supertest + node:test)
+│   ├── authorization.test.js            # Pruebas de roles, propiedad y rutas admin
+│   └── sessions.test.js                 # Pruebas de salud y sesiones (Passport.js)
 ├── .env.example                         # Plantilla de variables de entorno
 ├── .gitignore
 ├── package-lock.json
@@ -109,8 +114,8 @@ torneos-deportivos-api/
 └── README.md
 ```
 
+Flujo de capas: `routes` → `middlewares/passport.middleware.js` (`passportCall` + `config/passport.config.js`) → `middlewares/authorization.middleware.js` (`authorizeRoles` / `authorizeEventOwnerOrAdmin`) → `controllers` → `repositories` → `dao` → `models` (con `dto/current-user.dto.js` para proyectar `/current`).
 
-Flujo de capas: `routes` → `middlewares/passport.middleware.js` (`passportCall` + `config/passport.config.js`) → `controllers` → `repositories` → `dao` → `models` (con `dto/current-user.dto.js` para proyectar `/current`).
 
 
 ## Estrategias de Passport.js
@@ -123,6 +128,39 @@ La lógica de autenticación está centralizada en `src/config/passport.config.j
 | `login` | `passport-local` | Normaliza el email, busca el usuario, valida la contraseña con `bcrypt` y devuelve `"Credenciales inválidas"` si falla. El controlador genera el JWT y setea la cookie `currentUser`. |
 | `current` | `passport-jwt` | Extrae el JWT desde la cookie HTTP Only `currentUser`, verifica la firma (`HS256`) y expiración, busca al usuario en MongoDB y lo deja en `req.user`. La respuesta se proyecta con `CurrentUserDTO` (`{ id, email, role }`). |
 
+## Roles y autorización
+
+La autorización está desacoplada en middlewares reutilizables dentro de `src/middlewares/`:
+- **Autenticación (`passport.middleware.js`):** `passportCall('current')` extrae y valida el JWT desde la cookie HTTP-Only `currentUser`, carga el usuario en `req.user` y responde `401` si no hay sesión válida.
+- **Autorización por rol (`authorization.middleware.js`):** `authorizeRoles(...allowedRoles)` compara `req.user.role` contra los roles permitidos y responde `403` si no coincide.
+- **Autorización por propiedad (`authorization.middleware.js`):** `authorizeEventOwnerOrAdmin` valida que el usuario sea el organizador dueño del evento o tenga rol `admin` (responde `400` ante ID inválido, `404` si no existe y `403` si intenta modificar o cancelar un evento ajeno).
+
+### Roles del sistema (Torneos deportivos)
+- **`user`:** participante común. Rol asignado por defecto en el servidor durante `POST /api/sessions/register`; cualquier campo `role` enviado desde el body es ignorado.
+- **`organizer`:** club o coordinador encargado de crear y administrar sus propios torneos/eventos. El campo `organizer` del evento se asigna siempre desde `req.user._id` en el servidor.
+- **`admin`:** administrador general. Puede gestionar cualquier torneo y consultar el listado completo de usuarios.
+
+### Matriz de permisos
+
+| Acción | Endpoint | `user` | `organizer` | `admin` |
+| --- | --- | :---: | :---: | :---: |
+| Consultar eventos publicados | `GET /api/events` | ✅ (público) | ✅ | ✅ |
+| Consultar perfil autenticado | `GET /api/sessions/current` | ✅ | ✅ | ✅ |
+| Crear eventos / torneos | `POST /api/events` | ❌ | ✅ | ✅ |
+| Modificar / cancelar eventos propios | `PUT` / `DELETE /api/events/:eventId` | ❌ | ✅ | ✅ |
+| Modificar / cancelar cualquier evento | `PUT` / `DELETE /api/events/:eventId` | ❌ | ❌ | ✅ |
+| Ver todos los usuarios (sin `password`) | `GET /api/users` | ❌ | ❌ | ✅ |
+
+### Diferencia entre `401 Unauthorized` y `403 Forbidden`
+
+| Código | Significado | Cuándo ocurre en esta API | Respuesta de ejemplo |
+| --- | --- | --- | --- |
+| **`401 Unauthorized`** | **No autenticado** (no sabemos quién es) | Falta la cookie `currentUser`, la sesión se cerró, o el JWT es inválido/expirado | `{ "status": "error", "message": "No autenticado" }` |
+| **`403 Forbidden`** | **Sin permisos** (sí está autenticado, pero no puede hacer esa acción) | Un `user` intenta crear un evento, un `organizer` accede a `GET /api/users`, o un `organizer` intenta editar/cancelar un evento de otro organizador | `{ "status": "error", "message": "No tenés permisos para realizar esta acción" }` |
+
+Cuando un `organizer` intenta modificar o cancelar un torneo ajeno, responde `403` con `"No tenés permisos para modificar este evento"`.
+
+
 ### Preparación para proveedores externos
 
 Las estrategias se registran dentro de `registerStrategies()` en `src/config/passport.config.js`, por lo que sumar proveedores OAuth externos (como **GitHub** o **Google**) solo requiere agregar la estrategia allí y declarar sus variables de entorno (por ejemplo `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL`), sin tocar `src/app.js`.
@@ -132,13 +170,17 @@ Las estrategias se registran dentro de `registerStrategies()` en `src/config/pas
 
 | Método | Path | Acceso | Descripción |
 | --- | --- | --- | --- |
-| `GET` | `/api/health` | Pública | Verifica el estado del servidor. |
-| `GET` | `/api/events` | Pública | Lista de eventos/torneos (estructura inicial). |
-| `GET` | `/api/sessions` | Pública | Verifica el estado del módulo de sesiones. |
-| `POST` | `/api/sessions/register` | Pública | Registra un usuario con email normalizado, rol `user` y contraseña hasheada con `bcrypt`. |
-| `POST` | `/api/sessions/login` | Pública | Valida credenciales, genera un JWT (`{ id, email, role }`) y lo guarda en la cookie HTTP Only `currentUser`. |
-| `GET` | `/api/sessions/current` | Privada | Devuelve `{ id, email, role }` del usuario autenticado leyendo la cookie `currentUser`. |
-| `POST` | `/api/sessions/logout` | Pública | Elimina la cookie `currentUser`. |
+| `GET` | `/api/health` | Público | Verifica el estado del servidor (`{ status: 'success' }`). |
+| `GET` | `/api/sessions` | Público | Verifica el estado del módulo de sesiones. |
+| `POST` | `/api/sessions/register` | Público | Registra un usuario con email normalizado, `role: 'user'` fijo y contraseña hasheada con `bcrypt`. |
+| `POST` | `/api/sessions/login` | Público | Valida credenciales, genera un JWT y lo guarda en la cookie HTTP-Only `currentUser`. |
+| `POST` | `/api/sessions/logout` | Público | Elimina la cookie `currentUser` y cierra la sesión. |
+| `GET` | `/api/sessions/current` | Autenticado (`401` sin sesión) | Devuelve `{ id, email, role }` del usuario actual mediante `CurrentUserDTO`. |
+| `GET` | `/api/events` | Público | Lista torneos/eventos deportivos (admite filtro opcional `?status=scheduled\|cancelled\|finished`). |
+| `POST` | `/api/events` | `organizer`, `admin` | Crea un torneo asignando `organizer: req.user._id` en el servidor (`201`). |
+| `PUT` | `/api/events/:eventId` | Dueño (`organizer`) o `admin` | Modifica un torneo validando rol y propiedad del recurso (`200`, `403` si es ajeno). |
+| `DELETE` | `/api/events/:eventId` | Dueño (`organizer`) o `admin` | Cancela lógicamente un torneo (`status: 'cancelled'`, `200`, `403` si es ajeno). |
+| `GET` | `/api/users` | Solo `admin` | Lista todos los usuarios registrados sin exponer `password` (`200`, `403` para otros roles). |
 
 ## Ejemplos de request y response
 
@@ -295,11 +337,42 @@ Response `200 OK`:
 
 ## Pruebas automatizadas
 
-El proyecto incluye pruebas de integración en `test/sessions.test.js` usando `supertest` y el runner nativo `node:test`.
+El proyecto incluye pruebas de integración en `test/sessions.test.js` y `test/authorization.test.js` usando `supertest` y el runner nativo `node:test`.
 
 ### Requisitos previos
-- Tener configurada la variable `TEST_MONGO_URL` en `.env` apuntando a una base de datos exclusiva para testing (por ejemplo, `torneos_deportivos_test`). La suite se detiene si falta o si coincide con `MONGO_URL`, ya que limpia la colección de usuarios antes de cada prueba y al finalizar.
+- Tener configurada la variable `TEST_MONGO_URL` en `.env` apuntando a una base de datos exclusiva para testing (por ejemplo, `torneos_deportivos_test`). Las suites se detienen si falta o si coincide con `MONGO_URL`, ya que limpian las colecciones de usuarios y eventos antes de cada prueba y al finalizar.
 - Ejecutar con `NODE_ENV=development` (si está en `production`, la cookie se emite con `Secure` y `supertest` sobre HTTP no la reenvía).
+
+### Ejecución
+
+```bash
+npm test
+```
+
+El script ejecuta `node --test --test-concurrency=1` para correr las suites en serie y evitar que los `deleteMany({})` de un archivo borren los datos del otro sobre la misma base de test.
+
+### Cobertura (16 pruebas en 2 suites)
+
+**`test/sessions.test.js` (9 pruebas):**
+- `GET /api/health` responde `200` con `{ status: 'success' }`.
+- `POST /api/sessions/register` crea el usuario (`201`), normaliza el email, asigna `role: 'user'` y oculta `password`.
+- `POST /api/sessions/register` responde `409` ante email duplicado.
+- `POST /api/sessions/register` responde `400` si faltan campos obligatorios.
+- `POST /api/sessions/login` válido responde `200` y envía la cookie `currentUser` con flag `HttpOnly`.
+- `POST /api/sessions/login` responde `401` genérico ante email inexistente o contraseña incorrecta.
+- `GET /api/sessions/current` devuelve `{ id, email, role }` con cookie válida y `401` tras `POST /api/sessions/logout`.
+- `GET /api/sessions/current` responde `401` sin cookie.
+- `GET /api/sessions/current` responde `401` con token manipulado.
+
+**`test/authorization.test.js` (7 pruebas):**
+- El registro público ignora cualquier `role` elevado enviado en el body.
+- `POST /api/events`, `GET /api/users` y `PUT /api/events/:eventId` devuelven `401` sin cookie.
+- `POST /api/events` con rol `user` devuelve `403`.
+- `POST /api/events` con rol `organizer` devuelve `201`, fija `organizer` desde el servidor y se lista en `GET /api/events`.
+- Validación de propiedad: un `organizer` no puede modificar ni cancelar un evento ajeno (`403`); el dueño y un `admin` sí (`200`).
+- `PUT /api/events/:eventId` maneja ID inválido (`400`) e inexistente (`404`).
+- `GET /api/users` responde `403` a `user` y `organizer`, y `200` a `admin` sin exponer `password`.
+
 
 ### Ejecución
 
