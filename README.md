@@ -398,6 +398,9 @@ npm test
 
 - **Registro público ignorando rol elevado (`201` con `role: "user"`):**
 
+  <img width="754" height="751" alt="image" src="https://github.com/user-attachments/assets/02265406-a170-4e2d-ad29-b4c4ea2bd559" />
+
+
 - **`POST /api/events` sin sesión (`401 Unauthorized`):**
 
   <img width="729" height="778" alt="image" src="https://github.com/user-attachments/assets/c9ab8275-a0a8-4ac7-9de4-419eb13aa804" />
